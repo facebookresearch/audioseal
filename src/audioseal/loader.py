@@ -180,12 +180,12 @@ def convert_state_dict_for_scriptable_model(state_dict: Dict[str, Any]) -> Dict[
     new_state_dict = {}
 
     key_map = {
-        r".conv.weight": r".conv.inner_conv.weight",
-        r".conv.bias": r".conv.inner_conv.bias",
-        r".convtr.weight": r".convtr.inner_conv.weight",
-        r".convtr.bias": r".convtr.inner_conv.bias",
-        r".conv.parametrizations.weight.original0": r".conv.inner_conv.parametrizations.weight.original0",
-        r".conv.parametrizations.weight.original1": r".conv.inner_conv.parametrizations.weight.original1",
+        r"\.conv\.weight": r".conv.inner_conv.weight",
+        r"\.conv\.bias": r".conv.inner_conv.bias",
+        r"\.convtr\.weight": r".convtr.inner_conv.weight",
+        r"\.convtr\.bias": r".convtr.inner_conv.bias",
+        r"\.conv\.parametrizations\.weight\.original0": r".conv.inner_conv.parametrizations.weight.original0",
+        r"\.conv\.parametrizations\.weight\.original1": r".conv.inner_conv.parametrizations.weight.original1",
     }
 
     # type: ignore
