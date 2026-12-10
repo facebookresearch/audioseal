@@ -44,6 +44,8 @@ jobs:
 
   unit_test_non_streaming:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -93,6 +95,8 @@ jobs:
 
   unit_test_old_torch:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: 20
     strategy:
       fail-fast: false
