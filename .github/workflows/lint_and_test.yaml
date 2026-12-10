@@ -60,7 +60,8 @@ jobs:
           cache: "pip"
       - name: Install dependencies
         run: |
-          sudo apt-get install libsndfile1
+          sudo apt-get update
+          sudo apt-get install -y libsndfile1
           python -m pip install --upgrade pip
           # We also test that pyproject.toml and requirements*.txt are synced
           pip install -r requirements-dev.txt
@@ -111,7 +112,8 @@ jobs:
           cache: "pip"
       - name: Install dependencies
         run: |
-          sudo apt-get install libsndfile1
+          sudo apt-get update
+          sudo apt-get install -y libsndfile1
           python -m pip install --upgrade pip
           pip install torch==1.13.0 torchaudio==0.13.0 func_argparse soundfile pytest omegaconf numpy julius huggingface_hub
           pip install --no-deps -e .
