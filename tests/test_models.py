@@ -25,11 +25,11 @@ if sys.version_info >= (3, 10):
 
 @pytest.fixture
 def example_audio():
-    # Load the speech sample tracked in the repo root, so the test suite
-    # does not depend on downloading an audio file at runtime. Reading via
-    # soundfile also avoids the torchcodec dependency that newer
+    # Load the speech sample tracked alongside this test file, so the test
+    # suite does not depend on downloading an audio file at runtime. Reading
+    # via soundfile also avoids the torchcodec dependency that newer
     # torchaudio versions require for `torchaudio.load`.
-    path = Path(__file__).parent.parent / "test.wav"
+    path = Path(__file__).parent / "test.wav"
     data, sr = sf.read(path, always_2d=True)
 
     wav = torch.from_numpy(data.T.copy()).float()
