@@ -416,3 +416,20 @@ def test_convert_state_dict_old_layout():
         "decoder.model.1.convtr.convtr.inner_conv.weight",
         "encoder.model.0.conv.conv.inner_conv.weight_g",
     ]
+
+
+def test_message_batch_size_mismatch(streaming_generator):
+    model = streaming_generator
+    x = torch.randn(4, 1, 1600) * 0.1
+    with torch.no_grad():
+        assert model(x).shape == x.shape  # caches a random message for batch 4
+        # A cached message of another batch size used to silently turn a
+        # batch of 1 into a batch of 4 (or fail obscurely for other sizes).
+        with pytest.raises(ValueError, match="batch size"):
+            model(x[:1])
+        with pytest.raises(ValueError, match="batch size"):
+            model(x, message=torch.randint(0, 2, (2, 16)))
+
+        # A single message is still broadcast over the batch.
+        assert model(x, message=torch.randint(0, 2, (16,))).shape == x.shape
+        assert model(x, message=torch.randint(0, 2, (1, 16))).shape == x.shape

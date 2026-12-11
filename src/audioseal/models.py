@@ -334,6 +334,13 @@ class AudioSealWM(torch.nn.Module):
             elif message.ndim == 1:
                 message = message.unsqueeze(0).repeat(x.shape[0], 1)
 
+            if message.shape[0] not in (1, x.shape[0]):
+                raise ValueError(
+                    f"Message batch size {message.shape[0]} must be 1 or match the audio "
+                    f"batch size {x.shape[0]}. If no message was passed, a cached random "
+                    "message may be stale: reset it with `model.message = torch.zeros(0)`."
+                )
+
             hidden = self.msg_processor(hidden, message)
 
         # trim padding induced by seanet
