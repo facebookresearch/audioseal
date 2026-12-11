@@ -30,14 +30,17 @@ dependencies = [
 
 [project.optional-dependencies]
   dev = [
-    "func_argparse",
-    "torchaudio",
-    "soundfile",
-    "pytest",
     "black",
-    "isort",
+    "fire",
     "flake8",
+    "func_argparse",
+    "huggingface_hub",
+    "isort",
+    "mypy",
     "pre-commit",
+    "pytest",
+    "soundfile",
+    "torchaudio",
   ]
 
 [tool.setuptools.package-data]
@@ -77,6 +80,9 @@ filterwarnings = [
     "ignore:distutils Version classes are deprecated",
     "ignore:pkg_resources is deprecated",
     "ignore:torch.nn.utils.weight_norm is deprecated in favor of",
+]
+markers = [
+  "pretrained: tests that download pretrained checkpoints from Hugging Face and require network access",
 ]
 norecursedirs = [
   "examples/*",

@@ -37,6 +37,14 @@ It is advisable to keep your commits linted and syntax-correct. In AudioSeal we 
 pre-commit install .
 ```
 
+A few tests are marked `pretrained`: they download pretrained checkpoints
+from Hugging Face and require network access. To run the rest of the suite
+offline, use:
+
+```sh
+pytest -m "not pretrained"
+```
+
 ## Pull Requests
 
 We actively welcome your pull requests.

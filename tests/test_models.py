@@ -7,9 +7,10 @@
 
 import os
 import sys
-import urllib
+from pathlib import Path
 
 import pytest
+import soundfile as sf
 import torch
 import torchaudio
 
@@ -24,18 +25,21 @@ if sys.version_info >= (3, 10):
 
 
 @pytest.fixture
-def example_audio(tmp_path):
-    url = "https://keithito.com/LJ-Speech-Dataset/LJ037-0171.wav"
-    with open(tmp_path / "test.wav", "wb") as f:
-        resp = urllib.request.urlopen(url)
-        f.write(resp.read())
+def example_audio():
+    # Load the speech sample tracked alongside this test file, so the test
+    # suite does not depend on downloading an audio file at runtime. Reading
+    # via soundfile also avoids the torchcodec dependency that newer
+    # torchaudio versions require for `torchaudio.load`.
+    path = Path(__file__).parent / "test.wav"
+    data, sr = sf.read(path, always_2d=True)
 
-    wav, sr = torchaudio.load(tmp_path / "test.wav")
+    wav = torch.from_numpy(data.T.copy()).float()
 
     # Add batch dimension
     yield wav.expand(2, 1, -1), sr
 
 
+@pytest.mark.pretrained
 def test_detector(example_audio):
     audio, sr = example_audio
     model = AudioSeal.load_generator("audioseal_wm_16bits")
@@ -67,6 +71,7 @@ def test_detector(example_audio):
     assert torch.all(results < 0.5).item()
 
 
+@pytest.mark.pretrained
 def test_loading_from_hf():
     generator = AudioSeal.load_generator(
         "facebook/audioseal/generator_base.pth", nbits=16
@@ -78,6 +83,7 @@ def test_loading_from_hf():
     )
 
 
+@pytest.mark.pretrained
 def test_jit(example_audio, tmp_path):
     # Test that the audioseal model can be torchscripted
     model = AudioSeal.load_generator("audioseal_wm_16bits")
@@ -274,6 +280,7 @@ def test_streaming_final_frame(streaming_generator, remainder):
     )
 
 
+@pytest.mark.pretrained
 @pytest.mark.skipif(
     sys.version_info < (3, 10), reason="Streaming requires Python 3.10 or later"
 )
