@@ -14,6 +14,7 @@ import torch
 import torchaudio
 
 from audioseal import AudioSeal
+from audioseal.loader import convert_state_dict_for_scriptable_model
 from audioseal.models import AudioSealDetector, AudioSealWM, MsgProcessor
 
 if sys.version_info >= (3, 10):
@@ -383,3 +384,28 @@ def test_streaming_containers_jit(streaming_generator, tmp_path):
     scripted.encoder._stop_streaming()
     scripted.decoder._stop_streaming()
     torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="Conversion needs Python 3.10+")
+def test_convert_state_dict_is_idempotent(streaming_model):
+    # Keys already in the scriptable layout must be left alone.
+    state_dict = streaming_model.state_dict()
+    converted = convert_state_dict_for_scriptable_model(state_dict)
+    assert list(converted) == list(state_dict)
+    streaming_model.load_state_dict(converted)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="Conversion needs Python 3.10+")
+def test_convert_state_dict_old_layout():
+    old = {
+        "encoder.model.0.conv.conv.weight": 0,
+        "encoder.model.0.conv.conv.bias": 1,
+        "decoder.model.1.convtr.convtr.weight": 2,
+        "encoder.model.0.conv.conv.weight_g": 3,
+    }
+    assert list(convert_state_dict_for_scriptable_model(old)) == [
+        "encoder.model.0.conv.conv.inner_conv.weight",
+        "encoder.model.0.conv.conv.inner_conv.bias",
+        "decoder.model.1.convtr.convtr.inner_conv.weight",
+        "encoder.model.0.conv.conv.inner_conv.weight_g",
+    ]
