@@ -411,7 +411,6 @@ def test_convert_state_dict_old_layout():
     ]
 
 
-@pytest.mark.skipif(sys.version_info < (3, 10), reason="needs moshi modules")
 def test_message_batch_size_mismatch(streaming_generator):
     model = streaming_generator
     x = torch.randn(4, 1, 1600) * 0.1

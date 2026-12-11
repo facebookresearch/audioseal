@@ -336,9 +336,9 @@ class AudioSealWM(torch.nn.Module):
 
             if message.shape[0] not in (1, x.shape[0]):
                 raise ValueError(
-                    "The message batch size must be 1 or match the audio batch size. "
-                    "A previously cached random message may have another batch size: "
-                    "reset it with `model.message = torch.zeros(0)`."
+                    f"Message batch size {message.shape[0]} must be 1 or match the audio "
+                    f"batch size {x.shape[0]}. If no message was passed, a cached random "
+                    "message may be stale: reset it with `model.message = torch.zeros(0)`."
                 )
 
             hidden = self.msg_processor(hidden, message)
