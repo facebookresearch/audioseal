@@ -58,6 +58,10 @@ class MsgProcessor(torch.nn.Module):
             hidden: The encoder output, size: batch x hidden x frames
             msg: The secret message, size: batch x k
         """
+        if msg.shape[-1] != self.nbits:
+            raise ValueError(
+                f"Message has {msg.shape[-1]} bits but the model expects nbits={self.nbits}."
+            )
         # create indices to take from embedding layer
         # k: 0 2 4 ... 2k
         indices = 2 * torch.arange(msg.shape[-1]).to(hidden.device)
