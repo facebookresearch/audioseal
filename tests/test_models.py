@@ -433,3 +433,16 @@ def test_message_batch_size_mismatch(streaming_generator):
         # A single message is still broadcast over the batch.
         assert model(x, message=torch.randint(0, 2, (16,))).shape == x.shape
         assert model(x, message=torch.randint(0, 2, (1, 16))).shape == x.shape
+
+
+def test_message_length_mismatch(streaming_generator):
+    model = streaming_generator
+    nbits = model.msg_processor.nbits
+    x = torch.randn(1, 1, 1600) * 0.1
+    with torch.no_grad():
+        # A shorter message used to be silently accepted (dropping the other
+        # bits' embeddings), a longer one crashed with "index out of range".
+        for bad in (nbits // 2, nbits + 4):
+            with pytest.raises(ValueError, match="nbits"):
+                model(x, message=torch.randint(0, 2, (1, bad)))
+        assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
