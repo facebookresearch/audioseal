@@ -24,6 +24,19 @@ from torch import cuda
 _compile_disabled: bool = False
 
 
+def jit_script(obj):
+    """`torch.jit.script` when TorchScript is available, otherwise a no-op.
+
+    Recent PyTorch releases no longer ship `torch.jit.script`. Without this
+    fallback, importing audioseal fails on those versions because the streaming
+    state classes are scripted at import time.
+    """
+    script = getattr(torch.jit, "script", None)
+    if script is None:
+        return obj
+    return script(obj)
+
+
 @contextmanager
 def no_compile():
     """Disable torch.compile locally. Now Pytorch 2.4 provides a function to do that."""
