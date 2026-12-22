@@ -18,7 +18,7 @@ This repo contains the official implementation  for **AudioSeal**, a method for 
 
 # :sparkles: Key Updates:
 
-- 2024-12-12: AudioSeal 0.2 is out, with streaming support and other improvement
+- 2025-12-12: AudioSeal 0.2 is out, with streaming support and other improvement
 - 2024-06-17: Training code is now available. Check the [instruction](./docs/TRAINING.md)!!!
 - 2024-05-31: Our paper gets accepted at ICML'24 :)
 - 2024-04-02: We have updated our license to full MIT license (including the license for the model weights) ! Now you can use AudioSeal in commercial application too!
