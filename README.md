@@ -88,6 +88,8 @@ model.eval()
 # It is important to process the audio to the same sample rate as the model
 # expects. The default AudioSeal should work well with 16kHz and 24kHz, and 
 # in the case of 48 khZ, it should work well for most speech audios
+# Multi-channel (e.g. stereo) audio is supported: the watermark is computed on
+# the mono downmix and added to every channel, and the detector downmixes too.
 wav = [load audio wav into a tensor of BatchxChannelxTime]
 
 watermark = model.get_watermark(wav)

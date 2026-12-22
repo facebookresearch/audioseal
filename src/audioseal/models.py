@@ -309,7 +309,9 @@ class AudioSealWM(torch.nn.Module):
         If the input message is None, a random message of
         n bits {0,1} will be generated.
         Args:
-            x: Audio signal, size: batch x frames
+            x: Audio signal, size: batch x channels x frames. With more than one
+                channel, the watermark is computed on the mono downmix and added
+                to every channel, so the detector finds it in the downmix.
             sample_rate: The sample rate of the input audio (default 16khz as
                 currently supported by the main AudioSeal model)
             message: An optional binary message, size: batch x k
@@ -327,7 +329,8 @@ class AudioSealWM(torch.nn.Module):
                         f"Streaming input length must be a positive multiple of {self.frame_size}; got {length}. "
                         "Buffer incomplete frames before calling the generator."
                     )
-        hidden = self.encoder(x)
+        channels = x.size(1)
+        hidden = self.encoder(_downmix(x))
 
         if self.msg_processor is not None:
             if message is None:
@@ -349,6 +352,8 @@ class AudioSealWM(torch.nn.Module):
 
         # trim padding induced by seanet
         watermark = self.decoder(hidden)[..., :length]
+        if channels > 1:
+            watermark = watermark.repeat(1, channels, 1)
 
         # fit under envelope. This only works in eager mode
         # as torch.jit.script does not support the Hand window transformation
@@ -424,6 +429,13 @@ class AudioSealWM(torch.nn.Module):
         self.decoder.set_streaming_state(state["decoder"])  # type: ignore[operator]
 
 
+def _downmix(x: torch.Tensor) -> torch.Tensor:
+    """Average the channels of a (batch, channels, frames) signal into one."""
+    if x.size(1) == 1:
+        return x
+    return x.mean(dim=1, keepdim=True)
+
+
 class AudioSealDetector(torch.nn.Module):
     """
     Detect the watermarking from an audio signal
@@ -471,7 +483,8 @@ class AudioSealDetector(torch.nn.Module):
         together with its message in n-bits (binary) format. If the audio is not watermarked,
         the message will be random.
         Args:
-            x: Audio signal, size: batch x frames
+            x: Audio signal, size: batch x channels x frames. Multi-channel audio
+                is downmixed to mono before detection.
             sample_rate: The sample rate of the input audio
             message_threshold: threshold used to convert the watermark output (probability
                 of each bits being 0 or 1) into the binary n-bit message.
@@ -510,9 +523,11 @@ class AudioSealDetector(torch.nn.Module):
         """
         Detect the watermarks from the audio signal
         Args:
-            x: Audio signal, size batch x frames
+            x: Audio signal, size batch x channels x frames (multi-channel audio is
+                downmixed to mono)
             sample_rate: The sample rate of the input audio
         """
+        x = _downmix(x)
         if self.normalizer is not None and not torch.jit.is_scripting():
             x = self.normalizer.loudness_normalization(x)
 
