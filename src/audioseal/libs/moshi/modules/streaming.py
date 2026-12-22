@@ -21,6 +21,10 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
+# torch 2.16 removed TorchScript (torch.jit.script). The streaming states are
+# then plain dataclasses; with older torch they stay scriptable as before.
+jit_script = getattr(torch.jit, "script", lambda obj: obj)
+
 
 class Resetable(tp.Protocol):
     def init_stream(self) -> None:
@@ -35,7 +39,7 @@ class Resetable(tp.Protocol):
 State = tp.TypeVar("State", bound=Resetable)
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _NullState:
     streamable: bool = False
@@ -193,7 +197,7 @@ class StreamingSequential(nn.Sequential, StreamingContainer):
     """
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingAddState:
     previous_x: tp.Optional[torch.Tensor] = None
@@ -235,7 +239,7 @@ class StreamingAdd(StreamingModule[_StreamingAddState]):
             return x[..., :m_l] + y[..., :m_l]
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingConvState:
     previous: tp.Optional[torch.Tensor] = None
@@ -303,7 +307,7 @@ class RawStreamingConv1d(StreamingModule[_StreamingConvState]):
             return out
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingConvTrState:
     partial: tp.Optional[torch.Tensor] = None

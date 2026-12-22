@@ -23,6 +23,7 @@ from audioseal.libs.moshi.modules.streaming import (
     RawStreamingConvTranspose1d,
     StreamingContainer,
     StreamingModule,
+    jit_script,
 )
 
 CONV_NORMALIZATIONS = frozenset(["none", "weight_norm"])
@@ -160,7 +161,7 @@ class NormConvTranspose1d(StreamingContainer):
         return x
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingConv1dState:
     padding_to_add: int
@@ -271,7 +272,7 @@ class StreamingConv1d(StreamingModule[_StreamingConv1dState]):
         return self.conv(x)
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingConvTr1dState:
     streamable: bool = False
