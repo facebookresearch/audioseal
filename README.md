@@ -90,6 +90,8 @@ model.eval()
 # in the case of 48 khZ, it should work well for most speech audios
 # Multi-channel (e.g. stereo) audio is supported: the watermark is computed on
 # the mono downmix and added to every channel, and the detector downmixes too.
+# Pass `channel=0` (any channel index) to both the generator and the detector
+# to use that single channel instead of the downmix.
 wav = [load audio wav into a tensor of BatchxChannelxTime]
 
 watermark = model.get_watermark(wav)
