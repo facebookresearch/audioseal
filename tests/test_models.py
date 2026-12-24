@@ -18,8 +18,10 @@ from audioseal import AudioSeal
 from audioseal.loader import convert_state_dict_for_scriptable_model
 from audioseal.models import AudioSealDetector, AudioSealWM, MsgProcessor
 
+HAS_TORCHSCRIPT = hasattr(torch.jit, "script")
+
 requires_torchscript = pytest.mark.skipif(
-    not hasattr(torch.jit, "script"),
+    not HAS_TORCHSCRIPT,
     reason="this PyTorch version does not provide torch.jit.script",
 )
 
@@ -158,6 +160,10 @@ def compiled_streaming_generator(streaming_model):
 @pytest.mark.skipif(
     bool(os.environ.get("NO_TORCH_COMPILE")),
     reason="Compilation disabled by NO_TORCH_COMPILE",
+)
+@pytest.mark.skipif(
+    not hasattr(torch, "compile"),
+    reason="this PyTorch version does not provide torch.compile",
 )
 @torch.no_grad()
 def test_streaming_compiled(compiled_streaming_generator):
@@ -338,7 +344,7 @@ def test_non_streaming_custom_modules():
     model = AudioSealWM(torch.nn.Identity(), torch.nn.Identity())
     audio = torch.randn(1, 1, 321)
     torch.testing.assert_close(model(audio), 2 * audio)
-    if hasattr(torch.jit, "script"):
+    if HAS_TORCHSCRIPT:
         scripted = torch.jit.script(model)
         torch.testing.assert_close(scripted(audio), 2 * audio)
     with pytest.raises(NotImplementedError, match="Streaming not supported"):
