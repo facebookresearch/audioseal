@@ -88,10 +88,6 @@ model.eval()
 # It is important to process the audio to the same sample rate as the model
 # expects. The default AudioSeal should work well with 16kHz and 24kHz, and 
 # in the case of 48 khZ, it should work well for most speech audios
-# Multi-channel (e.g. stereo) audio is supported: the watermark is computed on
-# the mono downmix and added to every channel, and the detector downmixes too.
-# Pass `channel=0` (any channel index) to both the generator and the detector
-# to use that single channel instead of the downmix.
 wav = [load audio wav into a tensor of BatchxChannelxTime]
 
 watermark = model.get_watermark(wav)
@@ -203,6 +199,8 @@ The team also develops other open-source watermarking solutions:
 
 - If you encounter the error `ValueError: not enough values to unpack (expected 3, got 2)`, this is because we expect a batch of audio  tensors as inputs. Add one
 dummy batch dimension to your input (e.g. `wav.unsqueeze(0)`, see [example notebook for getting started](examples/Getting_started.ipynb)).
+
+- AudioSeal models work on mono audio. For stereo or other multi-channel audio, see [this example](examples/multichannel.py) of applying them from your own code.
 
 - In Windows machines, if you encounter the error `KeyError raised while resolving interpolation: "Environmen variable 'USER' not found"`: This is due to an old checkpoint
 uploaded to the model hub, which is not compatible in Windows. Try to invalidate the cache by removing the files in `C:\Users\<USER>\.cache\audioseal`

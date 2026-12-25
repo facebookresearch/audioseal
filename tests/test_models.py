@@ -79,69 +79,6 @@ def test_detector(example_audio):
 
 
 @pytest.mark.pretrained
-def test_multichannel_audio(example_audio):
-    audio, sr = example_audio
-    # Two different channels: the right one is quieter and delayed.
-    stereo = torch.cat([audio, 0.3 * torch.roll(audio, 800, dims=-1)], dim=1)
-    model = AudioSeal.load_generator("audioseal_wm_16bits").eval()
-    detector = AudioSeal.load_detector("audioseal_detector_16bits").eval()
-    secret_message = torch.randint(0, 2, (2, 16), dtype=torch.int32)
-
-    watermark = model.get_watermark(stereo, sample_rate=sr, message=secret_message)
-    assert watermark.shape == stereo.shape
-    assert torch.equal(watermark[:, 0], watermark[:, 1])
-    # The watermark is the one the mono downmix would get.
-    downmix = stereo.mean(dim=1, keepdim=True)
-    expected = model.get_watermark(downmix, sample_rate=sr, message=secret_message)
-    torch.testing.assert_close(watermark[:, :1], expected)
-
-    results, message = detector.detect_watermark(stereo + watermark, sample_rate=sr)
-    assert torch.all(results > 0.5).item()
-    assert torch.equal(message, secret_message)
-    results, _ = detector.detect_watermark(stereo, sample_rate=sr)
-    assert torch.all(results < 0.5).item()
-
-
-@pytest.mark.pretrained
-@pytest.mark.parametrize("channel", [0, 1, -1])
-def test_multichannel_audio_channel_selection(example_audio, channel):
-    audio, sr = example_audio
-    stereo = torch.cat([audio, 0.3 * torch.roll(audio, 800, dims=-1)], dim=1)
-    model = AudioSeal.load_generator("audioseal_wm_16bits").eval()
-    detector = AudioSeal.load_detector("audioseal_detector_16bits").eval()
-    secret_message = torch.randint(0, 2, (2, 16), dtype=torch.int32)
-
-    watermark = model.get_watermark(
-        stereo, sample_rate=sr, message=secret_message, channel=channel
-    )
-    assert watermark.shape == stereo.shape
-    # The watermark is computed on the selected channel alone.
-    reference = stereo[:, channel].unsqueeze(1)
-    expected = model.get_watermark(reference, sample_rate=sr, message=secret_message)
-    torch.testing.assert_close(watermark[:, channel].unsqueeze(1), expected)
-
-    results, message = detector.detect_watermark(
-        stereo + watermark, sample_rate=sr, channel=channel
-    )
-    assert torch.all(results > 0.5).item()
-    assert torch.equal(message, secret_message)
-    results, _ = detector.detect_watermark(stereo, sample_rate=sr, channel=channel)
-    assert torch.all(results < 0.5).item()
-
-
-@pytest.mark.pretrained
-def test_multichannel_audio_channel_out_of_range(example_audio):
-    audio, sr = example_audio
-    stereo = audio.repeat(1, 2, 1)
-    model = AudioSeal.load_generator("audioseal_wm_16bits").eval()
-    detector = AudioSeal.load_detector("audioseal_detector_16bits").eval()
-    with pytest.raises(ValueError, match="out of range"):
-        model.get_watermark(stereo, sample_rate=sr, channel=2)
-    with pytest.raises(ValueError, match="out of range"):
-        detector.detect_watermark(stereo, sample_rate=sr, channel=-3)
-
-
-@pytest.mark.pretrained
 def test_loading_from_hf():
     generator = AudioSeal.load_generator(
         "facebook/audioseal/generator_base.pth", nbits=16
@@ -176,15 +113,6 @@ def test_jit(example_audio, tmp_path):
     wm_audio = jit_generator(audio, alpha=0.8)
     result, _ = jit_detector.detect_watermark(wm_audio)
     assert torch.all(result > 0.5).item(), "JIT model failed to detect watermark"
-
-    stereo = audio.repeat(1, 2, 1)
-    wm_stereo = jit_generator(stereo, alpha=0.8)
-    assert wm_stereo.shape == stereo.shape
-    result, _ = jit_detector.detect_watermark(wm_stereo)
-    assert torch.all(result > 0.5).item(), "JIT model failed on multi-channel audio"
-    wm_first = jit_generator(stereo, alpha=0.8, channel=0)
-    result, _ = jit_detector.detect_watermark(wm_first, channel=0)
-    assert torch.all(result > 0.5).item(), "JIT model failed with channel selection"
 
 
 @pytest.fixture

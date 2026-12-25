@@ -303,22 +303,16 @@ class AudioSealWM(torch.nn.Module):
         x: torch.Tensor,
         sample_rate: Optional[int] = None,
         message: Optional[torch.Tensor] = None,
-        channel: Optional[int] = None,
     ) -> torch.Tensor:
         """
         Get the watermark from an audio tensor and a message.
         If the input message is None, a random message of
         n bits {0,1} will be generated.
         Args:
-            x: Audio signal, size: batch x channels x frames. With more than one
-                channel, the watermark is computed on a single reference channel
-                (see ``channel``) and added to every channel.
+            x: Audio signal, size: batch x frames
             sample_rate: The sample rate of the input audio (default 16khz as
                 currently supported by the main AudioSeal model)
             message: An optional binary message, size: batch x k
-            channel: Reference channel for multi-channel audio. ``None`` (default)
-                uses the mono downmix (mean over channels); an integer uses only that
-                channel, e.g. ``0`` for the first one.
         """
 
         if sample_rate is not None and sample_rate != 16000:
@@ -333,8 +327,7 @@ class AudioSealWM(torch.nn.Module):
                         f"Streaming input length must be a positive multiple of {self.frame_size}; got {length}. "
                         "Buffer incomplete frames before calling the generator."
                     )
-        channels = x.size(1)
-        hidden = self.encoder(_reference_channel(x, channel))
+        hidden = self.encoder(x)
 
         if self.msg_processor is not None:
             if message is None:
@@ -356,8 +349,6 @@ class AudioSealWM(torch.nn.Module):
 
         # trim padding induced by seanet
         watermark = self.decoder(hidden)[..., :length]
-        if channels > 1:
-            watermark = watermark.repeat(1, channels, 1)
 
         # fit under envelope. This only works in eager mode
         # as torch.jit.script does not support the Hand window transformation
@@ -373,13 +364,10 @@ class AudioSealWM(torch.nn.Module):
         sample_rate: Optional[int] = None,
         message: Optional[torch.Tensor] = None,
         alpha: float = 1.0,
-        channel: Optional[int] = None,
     ) -> torch.Tensor:
         """Apply the watermarking to the audio signal x with a tune-down ratio (default 1.0)"""
 
-        wm = self.get_watermark(
-            x, sample_rate=sample_rate, message=message, channel=channel
-        )
+        wm = self.get_watermark(x, sample_rate=sample_rate, message=message)
 
         return x + alpha * wm
 
@@ -436,24 +424,6 @@ class AudioSealWM(torch.nn.Module):
         self.decoder.set_streaming_state(state["decoder"])  # type: ignore[operator]
 
 
-def _reference_channel(x: torch.Tensor, channel: Optional[int] = None) -> torch.Tensor:
-    """Reduce a (batch, channels, frames) signal to the one channel the models read.
-
-    ``channel=None`` averages the channels (mono downmix); an integer selects that
-    channel, counting from the end when negative.
-    """
-    channels = x.size(1)
-    if channel is not None:
-        if channel < -channels or channel >= channels:
-            raise ValueError(
-                f"channel={channel} is out of range for audio with {channels} channels."
-            )
-        return x.select(1, channel).unsqueeze(1)
-    if channels == 1:
-        return x
-    return x.mean(dim=1, keepdim=True)
-
-
 class AudioSealDetector(torch.nn.Module):
     """
     Detect the watermarking from an audio signal
@@ -495,29 +465,23 @@ class AudioSealDetector(torch.nn.Module):
         sample_rate: Optional[int] = None,
         message_threshold: float = 0.5,
         detection_threshold: float = 0.5,
-        channel: Optional[int] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         A convenience function that returns a probability of an audio being watermarked,
         together with its message in n-bits (binary) format. If the audio is not watermarked,
         the message will be random.
         Args:
-            x: Audio signal, size: batch x channels x frames. Multi-channel audio
-                is reduced to one channel before detection (see ``channel``).
+            x: Audio signal, size: batch x frames
             sample_rate: The sample rate of the input audio
             message_threshold: threshold used to convert the watermark output (probability
                 of each bits being 0 or 1) into the binary n-bit message.
             detection_threshold: threshold to convert the softmax output to binary indicating
                 the probability of the audio being watermarked
-            channel: Channel to read from multi-channel audio. ``None`` (default)
-                uses the mono downmix; an integer uses only that channel.
         Returns:
             detect_prob: A float indicating the probability of the audio being watermarked
             message: A binary tensor of size batch x nbits, indicating the probability of each bit being 1
         """
-        result, message = self.forward(
-            x, sample_rate=sample_rate, channel=channel
-        )  # b x 2+nbits
+        result, message = self.forward(x, sample_rate=sample_rate)  # b x 2+nbits
         detect_prob = (
             torch.count_nonzero(torch.gt(result[:, 1, :], detection_threshold), dim=-1)
             / result.shape[-1]
@@ -542,18 +506,13 @@ class AudioSealDetector(torch.nn.Module):
         self,
         x: torch.Tensor,
         sample_rate: Optional[int] = None,
-        channel: Optional[int] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Detect the watermarks from the audio signal
         Args:
-            x: Audio signal, size batch x channels x frames
+            x: Audio signal, size batch x frames
             sample_rate: The sample rate of the input audio
-            channel: Channel to read from multi-channel audio. ``None`` (default)
-                uses the mono downmix (mean over channels); an integer uses only
-                that channel.
         """
-        x = _reference_channel(x, channel)
         if self.normalizer is not None and not torch.jit.is_scripting():
             x = self.normalizer.loudness_normalization(x)
 
