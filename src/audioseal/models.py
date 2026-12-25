@@ -76,6 +76,16 @@ class MsgProcessor(torch.nn.Module):
         return hidden
 
 
+def _check_audio_shape(x: torch.Tensor) -> None:
+    """Fail early with a clear message instead of an error deep inside SEANet."""
+    if x.dim() != 3:
+        raise ValueError(
+            f"Expected audio of shape (batch, channels, samples), got a {x.dim()}-D tensor. "
+            "Add the missing dimensions, e.g. `wav.unsqueeze(0)` for a single (channels, samples) "
+            "clip or `wav.unsqueeze(1)` for a (batch, samples) batch of mono audio."
+        )
+
+
 class NormalizationProcessor:
     """
     A class for normalizing audio signals, ensuring they fit within a specified envelope
@@ -309,7 +319,7 @@ class AudioSealWM(torch.nn.Module):
         If the input message is None, a random message of
         n bits {0,1} will be generated.
         Args:
-            x: Audio signal, size: batch x frames
+            x: Audio signal, size: batch x channels x frames
             sample_rate: The sample rate of the input audio (default 16khz as
                 currently supported by the main AudioSeal model)
             message: An optional binary message, size: batch x k
@@ -319,6 +329,7 @@ class AudioSealWM(torch.nn.Module):
             if not torch.jit.is_scripting():
                 warn_once(SAMPLE_RATE_WARN)
 
+        _check_audio_shape(x)
         length = x.size(-1)
         if hasattr(self.encoder, "is_streaming"):
             if self.encoder.is_streaming():  # type: ignore[operator]
@@ -327,6 +338,8 @@ class AudioSealWM(torch.nn.Module):
                         f"Streaming input length must be a positive multiple of {self.frame_size}; got {length}. "
                         "Buffer incomplete frames before calling the generator."
                     )
+        if length == 0:
+            raise ValueError("Audio must contain at least one sample.")
         hidden = self.encoder(x)
 
         if self.msg_processor is not None:
@@ -471,7 +484,7 @@ class AudioSealDetector(torch.nn.Module):
         together with its message in n-bits (binary) format. If the audio is not watermarked,
         the message will be random.
         Args:
-            x: Audio signal, size: batch x frames
+            x: Audio signal, size: batch x channels x frames
             sample_rate: The sample rate of the input audio
             message_threshold: threshold used to convert the watermark output (probability
                 of each bits being 0 or 1) into the binary n-bit message.
@@ -510,9 +523,12 @@ class AudioSealDetector(torch.nn.Module):
         """
         Detect the watermarks from the audio signal
         Args:
-            x: Audio signal, size batch x frames
+            x: Audio signal, size: batch x channels x frames
             sample_rate: The sample rate of the input audio
         """
+        _check_audio_shape(x)
+        if x.size(-1) == 0:
+            raise ValueError("Audio must contain at least one sample.")
         if self.normalizer is not None and not torch.jit.is_scripting():
             x = self.normalizer.loudness_normalization(x)
 
