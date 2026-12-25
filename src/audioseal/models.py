@@ -62,6 +62,10 @@ class MsgProcessor(torch.nn.Module):
             raise ValueError(
                 f"Message has {msg.shape[-1]} bits but the model expects nbits={self.nbits}."
             )
+        # Each bit indexes one of two embeddings, so any other value either
+        # selects a neighbouring bit's embedding or is truncated by .long().
+        if bool(((msg != 0) & (msg != 1)).any()):
+            raise ValueError("Message bits must be 0 or 1.")
         # create indices to take from embedding layer
         # k: 0 2 4 ... 2k
         indices = 2 * torch.arange(msg.shape[-1]).to(hidden.device)
