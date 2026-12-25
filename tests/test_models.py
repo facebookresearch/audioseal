@@ -15,7 +15,7 @@ import torch
 import torchaudio
 
 from audioseal import AudioSeal
-from audioseal.loader import convert_state_dict_for_scriptable_model
+from audioseal.loader import convert_state_dict_for_scriptable_model, load_state_dict
 from audioseal.models import AudioSealDetector, AudioSealWM, MsgProcessor
 
 HAS_TORCHSCRIPT = hasattr(torch.jit, "script")
@@ -29,6 +29,42 @@ if sys.version_info >= (3, 10):
     from audioseal.libs.moshi.modules.seanet import SEANetDecoder, SEANetEncoder
     from audioseal.libs.moshi.modules.streaming import StreamingModule
     from audioseal.libs.moshi.utils.compile import no_compile
+
+
+@pytest.mark.parametrize(
+    "normalize_first", [False, True], ids=["mixed", "fully_normalized"]
+)
+@torch.no_grad()
+def test_load_inner_conv_checkpoint(normalize_first):
+    def make_network():
+        network = torch.nn.Sequential()
+        for _ in range(2):
+            block = torch.nn.Sequential()
+            block.add_module("inner_conv", torch.nn.Conv1d(1, 1, 2))
+            network.append(block)
+        return network
+
+    reference = make_network()
+    for i, block in enumerate(reference):
+        block.inner_conv.weight.fill_(i + 1.0)
+        block.inner_conv.bias.fill_(i + 0.5)
+        if i == 1 or normalize_first:
+            torch.nn.utils.weight_norm(block.inner_conv)
+
+    restored = make_network()
+    for parameter in restored.parameters():
+        parameter.fill_(-1.0)
+    load_state_dict(restored, reference.state_dict())
+
+    for block in reference:
+        if hasattr(block.inner_conv, "weight_g"):
+            torch.nn.utils.remove_weight_norm(block.inner_conv)
+
+    x = torch.arange(5.0).reshape(1, 1, -1)
+    torch.testing.assert_close(
+        {**restored.state_dict(), "output": restored(x)},
+        {**reference.state_dict(), "output": reference(x)},
+    )
 
 
 @pytest.fixture
