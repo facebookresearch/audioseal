@@ -23,6 +23,21 @@ from torch import cuda
 
 _compile_disabled: bool = False
 
+T = tp.TypeVar("T")
+
+
+def jit_script(obj: T) -> T:
+    """`torch.jit.script` when TorchScript is available, otherwise a no-op.
+
+    Recent PyTorch releases no longer ship `torch.jit.script`. Without this
+    fallback, importing audioseal fails on those versions because the streaming
+    state classes are scripted at import time.
+    """
+    script = getattr(torch.jit, "script", None)
+    if script is None:
+        return obj
+    return script(obj)
+
 
 @contextmanager
 def no_compile():
@@ -41,7 +56,8 @@ def torch_compile_lazy(fun):
     """torch.compile creates a huge pool of processes, even when not using the function at all,
     e.g. with Dora. This can pollute stderr when doing CTRL+C. So we do it in a lazy way.
     """
-    if os.environ.get("NO_TORCH_COMPILE"):
+    # torch.compile only exists from PyTorch 2.0; run eagerly on older versions.
+    if os.environ.get("NO_TORCH_COMPILE") or not hasattr(torch, "compile"):
         return fun
     fun_compiled = None
 
