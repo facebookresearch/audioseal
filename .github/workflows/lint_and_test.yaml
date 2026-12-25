@@ -101,7 +101,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8"]
+        # 3.10 also runs the streaming (moshi) code with old torch
+        python-version: ["3.8", "3.10"]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python ${{ matrix.python-version }}
@@ -114,7 +115,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsndfile1
           python -m pip install --upgrade pip
-          pip install torch==1.13.0 torchaudio==0.13.0 func_argparse soundfile pytest omegaconf numpy julius huggingface_hub
+          pip install torch==1.13.0 torchaudio==0.13.0 func_argparse soundfile pytest omegaconf "numpy<2" julius huggingface_hub einops
           pip install --no-deps -e .
       - name: pytest_unit
         run: pytest -s -v tests/test_models.py

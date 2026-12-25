@@ -11,9 +11,10 @@ import torch
 from torch import nn
 
 from audioseal.libs.moshi.modules.streaming import StreamingModule
+from audioseal.libs.moshi.utils.compile import jit_script
 
 
-@torch.jit.script
+@jit_script
 @dataclass
 class _StreamingLSTMState:
     previous_h: tp.Optional[torch.Tensor] = None

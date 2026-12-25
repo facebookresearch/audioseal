@@ -18,6 +18,13 @@ from audioseal import AudioSeal
 from audioseal.loader import convert_state_dict_for_scriptable_model
 from audioseal.models import AudioSealDetector, AudioSealWM, MsgProcessor
 
+HAS_TORCHSCRIPT = hasattr(torch.jit, "script")
+
+requires_torchscript = pytest.mark.skipif(
+    not HAS_TORCHSCRIPT,
+    reason="this PyTorch version does not provide torch.jit.script",
+)
+
 if sys.version_info >= (3, 10):
     from audioseal.libs.moshi.modules.seanet import SEANetDecoder, SEANetEncoder
     from audioseal.libs.moshi.modules.streaming import StreamingModule
@@ -84,6 +91,7 @@ def test_loading_from_hf():
 
 
 @pytest.mark.pretrained
+@requires_torchscript
 def test_jit(example_audio, tmp_path):
     # Test that the audioseal model can be torchscripted
     model = AudioSeal.load_generator("audioseal_wm_16bits")
@@ -152,6 +160,10 @@ def compiled_streaming_generator(streaming_model):
 @pytest.mark.skipif(
     bool(os.environ.get("NO_TORCH_COMPILE")),
     reason="Compilation disabled by NO_TORCH_COMPILE",
+)
+@pytest.mark.skipif(
+    not hasattr(torch, "compile"),
+    reason="this PyTorch version does not provide torch.compile",
 )
 @torch.no_grad()
 def test_streaming_compiled(compiled_streaming_generator):
@@ -332,8 +344,9 @@ def test_non_streaming_custom_modules():
     model = AudioSealWM(torch.nn.Identity(), torch.nn.Identity())
     audio = torch.randn(1, 1, 321)
     torch.testing.assert_close(model(audio), 2 * audio)
-    scripted = torch.jit.script(model)
-    torch.testing.assert_close(scripted(audio), 2 * audio)
+    if HAS_TORCHSCRIPT:
+        scripted = torch.jit.script(model)
+        torch.testing.assert_close(scripted(audio), 2 * audio)
     with pytest.raises(NotImplementedError, match="Streaming not supported"):
         with model.streaming(1):
             pass
@@ -373,6 +386,7 @@ def test_streaming_cleanup_and_reset(streaming_generator):
 
 
 @torch.no_grad()
+@requires_torchscript
 def test_streaming_containers_jit(streaming_generator, tmp_path):
     model = streaming_generator
     audio = torch.randn(1, 1, 640)
