@@ -7,6 +7,7 @@
 
 import os
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ requires_torchscript = pytest.mark.skipif(
 if sys.version_info >= (3, 10):
     from audioseal.libs.moshi.modules.seanet import SEANetDecoder, SEANetEncoder
     from audioseal.libs.moshi.modules.streaming import StreamingModule
+    from audioseal.libs.moshi.utils import compile as compile_utils
     from audioseal.libs.moshi.utils.compile import no_compile
 
 
@@ -460,3 +462,108 @@ def test_message_length_mismatch(streaming_generator):
             with pytest.raises(ValueError, match="nbits"):
                 model(x, message=torch.randint(0, 2, (1, bad)))
         assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
+
+
+requires_torch_compile = pytest.mark.skipif(
+    sys.version_info < (3, 10) or not hasattr(torch, "compile"),
+    reason="needs the moshi streaming modules (Python >= 3.10) and torch.compile",
+)
+
+
+@pytest.fixture
+def compile_calls(monkeypatch):
+    """Reset the fallback state and record calls to a fake torch.compile."""
+    monkeypatch.delenv("NO_TORCH_COMPILE", raising=False)
+    monkeypatch.setattr(compile_utils, "_compile_failed", False)
+    return []
+
+
+def _broken_backend(calls):
+    """torch.compile succeeds, but the compiled function fails on first call,
+    as inductor does when it cannot find a C++ compiler."""
+
+    def fake_compile(fun):
+        calls.append(fun)
+
+        def compiled(*args, **kwargs):
+            raise RuntimeError("Compiler: cl is not found.")
+
+        return compiled
+
+    return fake_compile
+
+
+@requires_torch_compile
+def test_falls_back_to_eager_when_compiled_call_fails(monkeypatch, compile_calls):
+    monkeypatch.setattr(torch, "compile", _broken_backend(compile_calls))
+
+    @compile_utils.torch_compile_lazy
+    def double(x):
+        return x * 2
+
+    @compile_utils.torch_compile_lazy
+    def triple(x):
+        return x * 3
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning, match="torch.compile failed.*cl is not found"):
+        assert torch.equal(double(x), x * 2)
+    assert len(compile_calls) == 1
+
+    # Later calls, including other compiled functions, run eagerly without
+    # trying to compile again or warning again.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert torch.equal(double(x), x * 2)
+        assert torch.equal(triple(x), x * 3)
+    assert len(compile_calls) == 1
+
+
+@requires_torch_compile
+def test_falls_back_to_eager_when_compile_call_fails(monkeypatch, compile_calls):
+    def fake_compile(fun):
+        compile_calls.append(fun)
+        raise RuntimeError("Windows not yet supported for torch.compile")
+
+    monkeypatch.setattr(torch, "compile", fake_compile)
+
+    @compile_utils.torch_compile_lazy
+    def double(x):
+        return x * 2
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning, match="Windows not yet supported"):
+        assert torch.equal(double(x), x * 2)
+    assert len(compile_calls) == 1
+
+
+@requires_torch_compile
+def test_fallback_works_on_module_methods(monkeypatch, compile_calls):
+    monkeypatch.setattr(torch, "compile", _broken_backend(compile_calls))
+
+    class Scale(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.tensor(3.0))
+
+        @compile_utils.torch_compile_lazy
+        def forward(self, x):
+            return x * self.weight
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning):
+        assert torch.equal(Scale()(x), x * 3)
+
+
+@requires_torch_compile
+def test_errors_from_the_function_are_not_hidden(monkeypatch, compile_calls):
+    monkeypatch.setattr(torch, "compile", lambda fun: fun)
+
+    @compile_utils.torch_compile_lazy
+    def fail(x):
+        raise ValueError("bad input")
+
+    with pytest.raises(ValueError, match="bad input"):
+        fail(torch.zeros(1))
+    # A genuine error must not switch compilation off for the whole process.
+    assert compile_utils._compile_failed is False

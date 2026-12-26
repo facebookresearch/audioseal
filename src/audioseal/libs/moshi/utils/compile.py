@@ -15,6 +15,7 @@ Finally, provides some utilities for CUDA graphing functions.
 import inspect
 import os
 import typing as tp
+import warnings
 from contextlib import contextmanager
 from functools import wraps
 
@@ -22,6 +23,8 @@ import torch
 from torch import cuda
 
 _compile_disabled: bool = False
+# Set once torch.compile has failed in this process; compilation is then skipped.
+_compile_failed: bool = False
 
 T = tp.TypeVar("T")
 
@@ -64,11 +67,28 @@ def torch_compile_lazy(fun):
     @wraps(fun)
     def _wrapped(*args, **kwargs):
         nonlocal fun_compiled
-        if _compile_disabled:
+        global _compile_failed
+        if _compile_disabled or _compile_failed:
             return fun(*args, **kwargs)
-        if fun_compiled is None:
-            fun_compiled = torch.compile(fun)
-        return fun_compiled(*args, **kwargs)
+        try:
+            if fun_compiled is None:
+                fun_compiled = torch.compile(fun)
+            return fun_compiled(*args, **kwargs)
+        except Exception as exc:
+            compile_error = exc
+        # torch.compile needs a working backend, e.g. a C++ compiler for inductor
+        # on CPU, which many installs lack (on Windows, `cl` is usually not on PATH).
+        # Run eagerly instead. If `fun` itself is at fault, this raises its error.
+        out = fun(*args, **kwargs)
+        _compile_failed = True
+        reason = (str(compile_error).splitlines() or [""])[0]
+        warnings.warn(
+            "torch.compile failed, running without compilation "
+            f"({type(compile_error).__name__}: {reason}). "
+            "Set NO_TORCH_COMPILE=1 to skip compilation and this warning.",
+            RuntimeWarning,
+        )
+        return out
 
     return _wrapped
 
