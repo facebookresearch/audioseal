@@ -460,3 +460,14 @@ def test_message_length_mismatch(streaming_generator):
             with pytest.raises(ValueError, match="nbits"):
                 model(x, message=torch.randint(0, 2, (1, bad)))
         assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
+
+
+@pytest.mark.parametrize("shape", [(16,), (1, 16), (2, 16)])
+def test_message_is_moved_to_audio_device(shape):
+    # The meta device stands in for a GPU, so this also runs on CPU-only machines.
+    model = AudioSealWM(
+        torch.nn.Identity(), torch.nn.Identity(), MsgProcessor(16, 8)
+    ).to("meta")
+    x = torch.zeros(2, 8, 320, device="meta")
+    message = torch.zeros(shape, dtype=torch.int32)
+    assert model(x, message=message).device.type == "meta"

@@ -333,7 +333,7 @@ class AudioSealWM(torch.nn.Module):
             if message is None:
                 if self.message.numel() == 0:
                     self.message = self.random_message(x.shape[0])
-                message = self.message.to(device=x.device)
+                message = self.message
 
             elif message.ndim == 1:
                 message = message.unsqueeze(0).repeat(x.shape[0], 1)
@@ -345,6 +345,7 @@ class AudioSealWM(torch.nn.Module):
                     "message may be stale: reset it with `model.message = torch.zeros(0)`."
                 )
 
+            message = message.to(device=x.device)
             hidden = self.msg_processor(hidden, message)
 
         # trim padding induced by seanet
