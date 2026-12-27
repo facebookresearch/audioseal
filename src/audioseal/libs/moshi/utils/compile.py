@@ -24,7 +24,9 @@ from torch import cuda
 
 _compile_disabled: bool = False
 # Set once torch.compile has failed in this process; compilation is then skipped.
-_compile_failed: bool = False
+# Functions whose first compiled call failed, mapped to the error. Each of them
+# runs eagerly from then on; other functions still try to compile.
+_compile_failed: tp.Dict[tp.Callable, Exception] = {}
 
 T = tp.TypeVar("T")
 
