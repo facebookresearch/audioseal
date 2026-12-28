@@ -36,6 +36,12 @@ SAMPLE_RATE_WARN = (
 )
 
 
+def _is_compiling() -> bool:
+    """True while torch.compile or torch.export trace the model (PyTorch >= 2.3)."""
+    compiler = getattr(torch, "compiler", None)
+    return bool(getattr(compiler, "is_compiling", lambda: False)())
+
+
 class MsgProcessor(torch.nn.Module):
     """
     Apply the secret message to the encoder output.
@@ -56,12 +62,25 @@ class MsgProcessor(torch.nn.Module):
         Build the embedding map: 2 x k -> k x h, then sum on the first dim
         Args:
             hidden: The encoder output, size: batch x hidden x frames
-            msg: The secret message, size: batch x k
+            msg: The secret message, size: batch x k. Each bit must be 0 or 1,
+                otherwise a ValueError is raised. The check reads the message
+                values, so it is skipped while torch.compile, torch.export or
+                torch.jit.trace trace the model. It also runs in each process on
+                its own: in multi-process jobs (e.g. DDP), validate messages
+                before distributing work, since the other ranks would otherwise
+                wait at the next collective call until it times out.
         """
         if msg.shape[-1] != self.nbits:
             raise ValueError(
                 f"Message has {msg.shape[-1]} bits but the model expects nbits={self.nbits}."
             )
+        # Each bit indexes one of two embeddings, so any other value either
+        # selects a neighbouring bit's embedding or is truncated by .long().
+        check_bits = True
+        if not torch.jit.is_scripting():
+            check_bits = not _is_compiling() and not torch.jit.is_tracing()
+        if check_bits and bool(((msg != 0) & (msg != 1)).any()):
+            raise ValueError("Message bits must be 0 or 1.")
         # create indices to take from embedding layer
         # k: 0 2 4 ... 2k
         indices = 2 * torch.arange(msg.shape[-1]).to(hidden.device)

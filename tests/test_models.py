@@ -463,6 +463,41 @@ def test_message_length_mismatch(streaming_generator):
         assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
 
 
+def test_message_values(streaming_generator):
+    model = streaming_generator
+    nbits = model.msg_processor.nbits
+    x = torch.randn(1, 1, 1600) * 0.1
+    with torch.no_grad():
+        # These used to be accepted silently: 2 and -1 select a neighbouring
+        # bit's embedding and 0.9 is truncated to 0 by .long().
+        for bad in (2, -1, 0.9):
+            message = torch.zeros(1, nbits)
+            message[0, 3] = bad
+            with pytest.raises(ValueError, match="0 or 1"):
+                model(x, message=message)
+        for dtype in (torch.long, torch.int32, torch.float32, torch.bool):
+            message = torch.randint(0, 2, (1, nbits)).to(dtype)
+            assert model(x, message=message).shape == x.shape
+
+
+@pytest.mark.skipif(
+    not hasattr(getattr(torch, "compiler", None), "is_compiling")
+    or not hasattr(torch, "export"),
+    reason="needs torch.export and torch.compiler.is_compiling (PyTorch >= 2.3)",
+)
+def test_message_check_does_not_break_export():
+    # The bit check reads the message values, which don't exist while tracing.
+    model = AudioSealWM(
+        torch.nn.Identity(), torch.nn.Identity(), MsgProcessor(16, 8)
+    ).eval()
+    x = torch.randn(2, 8, 320)
+    message = torch.randint(0, 2, (2, 16))
+    torch.export.export(model, (x,), {"message": message})
+    # The eager backend needs no C++ compiler, so this runs everywhere.
+    compiled = torch.compile(model, fullgraph=True, backend="eager")
+    torch.testing.assert_close(compiled(x, message=message), model(x, message=message))
+
+
 class _RecordingMsgProcessor(torch.nn.Module):
     """Records the device of each message it receives and returns the hidden
     state unchanged, without reading any values (meta tensors have none)."""
