@@ -9,6 +9,7 @@ import os
 import sys
 import warnings
 from pathlib import Path
+from typing import List
 
 import pytest
 import soundfile as sf
@@ -150,9 +151,11 @@ def streaming_generator(streaming_model):
 
 
 @pytest.fixture
-def compiled_streaming_generator(streaming_model):
+def compiled_streaming_generator(streaming_model, monkeypatch):
     # Earlier model tests compile the same forward methods with other shapes.
     torch._dynamo.reset()
+    # Forget earlier eager fallbacks, so that the test really compiles.
+    monkeypatch.setattr(compile_utils, "_compile_failed", {})
     try:
         yield streaming_model
     finally:
@@ -189,6 +192,10 @@ def test_streaming_compiled(compiled_streaming_generator):
             model(audio[..., :321], message=message)
         actual = model(chunks[0], message=message)
     torch.testing.assert_close(actual, outputs[0], atol=1e-5, rtol=1e-5)
+    # The eager fallback would make this test pass without compiling anything.
+    assert (
+        not compile_utils._compile_failed
+    ), f"torch.compile fell back to eager: {compile_utils._compile_failed}"
 
 
 @pytest.mark.parametrize("chunk_size", [320, 640, 1600])
@@ -464,6 +471,34 @@ def test_message_length_mismatch(streaming_generator):
         assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
 
 
+class _RecordingMsgProcessor(torch.nn.Module):
+    """Records the device of each message it receives and returns the hidden
+    state unchanged, without reading any values (meta tensors have none)."""
+
+    def __init__(self, nbits: int):
+        super().__init__()
+        self.nbits = nbits
+        self.devices: List[torch.device] = []
+
+    def forward(self, hidden, msg):
+        self.devices.append(msg.device)
+        return hidden
+
+
+@pytest.mark.parametrize("shape", [None, (16,), (1, 16), (2, 16)])
+def test_message_is_moved_to_audio_device(shape):
+    # The meta device stands in for a GPU, so this also runs on CPU-only machines.
+    # MsgProcessor is stubbed out so that checks on message values, which meta
+    # tensors cannot provide, do not affect this test.
+    msg_processor = _RecordingMsgProcessor(nbits=16)
+    model = AudioSealWM(torch.nn.Identity(), torch.nn.Identity(), msg_processor)
+    x = torch.zeros(2, 8, 320, device="meta")
+    # None uses the cached random message, which is created on the CPU.
+    message = None if shape is None else torch.zeros(shape, dtype=torch.int32)
+    assert model(x, message=message).device.type == "meta"
+    assert msg_processor.devices == [x.device]
+
+
 requires_torch_compile = pytest.mark.skipif(
     sys.version_info < (3, 10) or not hasattr(torch, "compile"),
     reason="needs the moshi streaming modules (Python >= 3.10) and torch.compile",
@@ -474,19 +509,24 @@ requires_torch_compile = pytest.mark.skipif(
 def compile_calls(monkeypatch):
     """Reset the fallback state and record calls to a fake torch.compile."""
     monkeypatch.delenv("NO_TORCH_COMPILE", raising=False)
-    monkeypatch.setattr(compile_utils, "_compile_failed", False)
+    monkeypatch.setattr(compile_utils, "_compile_failed", {})
     return []
 
 
 def _broken_backend(calls):
     """torch.compile succeeds, but the compiled function fails on first call,
     as inductor does when it cannot find a C++ compiler."""
+    from torch._dynamo.exc import BackendCompilerFailed
+
+    class FakeInductorError(BackendCompilerFailed):
+        def __init__(self):
+            RuntimeError.__init__(self, "Compiler: cl is not found.")
 
     def fake_compile(fun):
         calls.append(fun)
 
         def compiled(*args, **kwargs):
-            raise RuntimeError("Compiler: cl is not found.")
+            raise FakeInductorError()
 
         return compiled
 
@@ -506,17 +546,20 @@ def test_falls_back_to_eager_when_compiled_call_fails(monkeypatch, compile_calls
         return x * 3
 
     x = torch.arange(4.0)
-    with pytest.warns(RuntimeWarning, match="torch.compile failed.*cl is not found"):
+    with pytest.warns(RuntimeWarning, match="failed for .*double.*cl is not found"):
         assert torch.equal(double(x), x * 2)
-    assert len(compile_calls) == 1
+    assert list(compile_utils._compile_failed) == [double.__wrapped__]
 
-    # Later calls, including other compiled functions, run eagerly without
-    # trying to compile again or warning again.
+    # Later calls run eagerly without compiling or warning again.
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         assert torch.equal(double(x), x * 2)
-        assert torch.equal(triple(x), x * 3)
     assert len(compile_calls) == 1
+
+    # Other functions still try to compile on their own.
+    with pytest.warns(RuntimeWarning, match="failed for .*triple"):
+        assert torch.equal(triple(x), x * 3)
+    assert len(compile_calls) == 2
 
 
 @requires_torch_compile
@@ -556,14 +599,18 @@ def test_fallback_works_on_module_methods(monkeypatch, compile_calls):
 
 
 @requires_torch_compile
-def test_errors_from_the_function_are_not_hidden(monkeypatch, compile_calls):
+@pytest.mark.parametrize("error", [ValueError("bad input"), RuntimeError("bad input")])
+def test_errors_from_the_function_are_raised_once(monkeypatch, compile_calls, error):
     monkeypatch.setattr(torch, "compile", lambda fun: fun)
+    runs = []
 
     @compile_utils.torch_compile_lazy
     def fail(x):
-        raise ValueError("bad input")
+        runs.append(x)
+        raise error
 
-    with pytest.raises(ValueError, match="bad input"):
+    with pytest.raises(type(error), match="bad input"):
         fail(torch.zeros(1))
-    # A genuine error must not switch compilation off for the whole process.
-    assert compile_utils._compile_failed is False
+    # Not retried eagerly, and compilation stays on for the function.
+    assert len(runs) == 1
+    assert not compile_utils._compile_failed
