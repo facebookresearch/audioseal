@@ -8,6 +8,7 @@
 import os
 import sys
 from pathlib import Path
+from typing import List
 
 import pytest
 import soundfile as sf
@@ -477,3 +478,29 @@ def test_message_values(streaming_generator):
         for dtype in (torch.long, torch.int32, torch.float32, torch.bool):
             message = torch.randint(0, 2, (1, nbits)).to(dtype)
             assert model(x, message=message).shape == x.shape
+class _RecordingMsgProcessor(torch.nn.Module):
+    """Records the device of each message it receives and returns the hidden
+    state unchanged, without reading any values (meta tensors have none)."""
+
+    def __init__(self, nbits: int):
+        super().__init__()
+        self.nbits = nbits
+        self.devices: List[torch.device] = []
+
+    def forward(self, hidden, msg):
+        self.devices.append(msg.device)
+        return hidden
+
+
+@pytest.mark.parametrize("shape", [None, (16,), (1, 16), (2, 16)])
+def test_message_is_moved_to_audio_device(shape):
+    # The meta device stands in for a GPU, so this also runs on CPU-only machines.
+    # MsgProcessor is stubbed out so that checks on message values, which meta
+    # tensors cannot provide, do not affect this test.
+    msg_processor = _RecordingMsgProcessor(nbits=16)
+    model = AudioSealWM(torch.nn.Identity(), torch.nn.Identity(), msg_processor)
+    x = torch.zeros(2, 8, 320, device="meta")
+    # None uses the cached random message, which is created on the CPU.
+    message = None if shape is None else torch.zeros(shape, dtype=torch.int32)
+    assert model(x, message=message).device.type == "meta"
+    assert msg_processor.devices == [x.device]
