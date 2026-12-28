@@ -8,6 +8,7 @@
 import os
 import sys
 from pathlib import Path
+from typing import List
 
 import pytest
 import soundfile as sf
@@ -469,7 +470,7 @@ class _RecordingMsgProcessor(torch.nn.Module):
     def __init__(self, nbits: int):
         super().__init__()
         self.nbits = nbits
-        self.devices = []
+        self.devices: List[torch.device] = []
 
     def forward(self, hidden, msg):
         self.devices.append(msg.device)
