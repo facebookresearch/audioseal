@@ -76,13 +76,20 @@ class MsgProcessor(torch.nn.Module):
         return hidden
 
 
-def _check_audio_shape(x: torch.Tensor) -> None:
-    """Fail early with a clear message instead of an error deep inside SEANet."""
+def _check_audio_shape(x: torch.Tensor, channels: int) -> None:
+    """Fail early with a clear message instead of an error deep inside SEANet.
+    `channels` is the number of channels the encoder expects (0: unknown)."""
     if x.dim() != 3:
         raise ValueError(
             f"Expected audio of shape (batch, channels, samples), got a {x.dim()}-D tensor. "
             "Add the missing dimensions, e.g. `wav.unsqueeze(0)` for a single (channels, samples) "
             "clip or `wav.unsqueeze(1)` for a (batch, samples) batch of mono audio."
+        )
+    if channels > 0 and x.size(1) != channels:
+        raise ValueError(
+            f"Expected audio with {channels} channel(s), got {x.size(1)}. "
+            "For stereo audio, e.g. average the channels: `wav.mean(dim=1, keepdim=True)` "
+            "(see examples/multichannel.py)."
         )
 
 
@@ -283,6 +290,8 @@ class AudioSealWM(torch.nn.Module):
 
         self._streaming = False
         self._frame_size = int(getattr(encoder, "hop_length", 0))
+        # Both SEANet encoders expose `channels`; custom encoders without it are not checked.
+        self._channels = int(getattr(encoder, "channels", 0))
 
     @property
     def frame_size(self) -> int:
@@ -329,7 +338,7 @@ class AudioSealWM(torch.nn.Module):
             if not torch.jit.is_scripting():
                 warn_once(SAMPLE_RATE_WARN)
 
-        _check_audio_shape(x)
+        _check_audio_shape(x, self._channels)
         length = x.size(-1)
         if hasattr(self.encoder, "is_streaming"):
             if self.encoder.is_streaming():  # type: ignore[operator]
@@ -459,6 +468,7 @@ class AudioSealDetector(torch.nn.Module):
         super().__init__()
         last_layer = torch.nn.Conv1d(encoder.output_dim, 2 + nbits, 1)
         self.detector = torch.nn.Sequential(encoder, last_layer)
+        self._channels = int(getattr(encoder, "channels", 0))
         self.normalizer = normalizer
         self.nbits = nbits
 
@@ -527,7 +537,7 @@ class AudioSealDetector(torch.nn.Module):
             x: Audio signal, size: batch x channels x frames
             sample_rate: The sample rate of the input audio
         """
-        _check_audio_shape(x)
+        _check_audio_shape(x, self._channels)
         if x.size(-1) == 0:
             raise ValueError("Audio must contain at least one sample.")
         if self.normalizer is not None and not torch.jit.is_scripting():

@@ -200,6 +200,8 @@ The team also develops other open-source watermarking solutions:
 - AudioSeal expects audio of shape `(batch, channels, samples)`. If you get `ValueError: Expected audio of shape (batch, channels, samples)`, add the missing
 dimensions: `wav.unsqueeze(0)` for a single `(channels, samples)` clip, or `wav.unsqueeze(1)` for a `(batch, samples)` batch of mono audio (see [example notebook for getting started](examples/Getting_started.ipynb)).
 
+- AudioSeal models work on mono audio. For stereo or other multi-channel audio, see [this example](examples/multichannel.py) of applying them from your own code.
+
 - In Windows machines, if you encounter the error `KeyError raised while resolving interpolation: "Environmen variable 'USER' not found"`: This is due to an old checkpoint
 uploaded to the model hub, which is not compatible in Windows. Try to invalidate the cache by removing the files in `C:\Users\<USER>\.cache\audioseal`
 and re-run again.
