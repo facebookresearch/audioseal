@@ -4,6 +4,14 @@ All notable changes to AudioSeal are documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [0.2.2] - 2026-12-29
+
+- Fix state-dict conversion corrupting already-converted keys when loading checkpoints.
+- Fix import on PyTorch versions without `torch.jit.script`, and fall back to eager mode when `torch.compile` fails.
+- Move the watermark message to the audio device in `AudioSealWM.get_watermark` to avoid device-mismatch errors.
+- Strengthen input validation: reject empty or non-`(batch, channels, samples)` audio; validate message batch size, message length against `nbits`, and that message bits are 0 or 1.
+- Add a multi-channel (stereo) watermarking example; fix the VoxPopuli manifest docs command and the README news entry.
+
 ## [0.2.1] - 2026-11-03
 
 - Fix streaming history propagation through the watermark generator's encoder and decoder.
