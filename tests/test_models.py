@@ -471,6 +471,43 @@ def test_message_length_mismatch(streaming_generator):
         assert model(x, message=torch.randint(0, 2, (1, nbits))).shape == x.shape
 
 
+def test_audio_shape_validation():
+    from audioseal.builder import (
+        SEANetDecoder,
+        SEANetEncoder,
+        SEANetEncoderKeepDimension,
+    )
+
+    kwargs = dict(dimension=8, n_filters=2, ratios=[8, 5, 4, 2], lstm=0, norm="none")
+    with torch.random.fork_rng():
+        torch.manual_seed(42)
+        generator = AudioSealWM(
+            SEANetEncoder(**kwargs),
+            SEANetDecoder(**kwargs),
+            MsgProcessor(nbits=16, hidden_size=8),
+        ).eval()
+        detector = AudioSealDetector(
+            SEANetEncoderKeepDimension(**kwargs, output_dim=8), nbits=16
+        ).eval()
+
+    x = torch.randn(2, 1, 1600) * 0.1
+    with torch.no_grad():
+        # Inputs that are not 3-D used to fail deep inside SEANet with
+        # "permute(sparse_coo): number of dimensions ..." or a channel mismatch.
+        for bad in (x[0], x[:, 0], x[0, 0], x.unsqueeze(0)):
+            for model in (generator, detector):
+                with pytest.raises(ValueError, match=r"\(batch, channels, samples\)"):
+                    model(bad)
+        for model in (generator, detector):
+            with pytest.raises(ValueError, match="at least one sample"):
+                model(x[..., :0])
+            with pytest.raises(ValueError, match="1 channel"):
+                model(x.repeat(1, 2, 1))
+        assert generator(x).shape == x.shape
+        result, message = detector.detect_watermark(x)
+        assert result.shape == (2,) and message.shape == (2, 16)
+
+
 def test_message_values(streaming_generator):
     model = streaming_generator
     nbits = model.msg_processor.nbits

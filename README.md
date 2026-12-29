@@ -197,8 +197,8 @@ The team also develops other open-source watermarking solutions:
 
 # 🎮 Troubleshooting
 
-- If you encounter the error `ValueError: not enough values to unpack (expected 3, got 2)`, this is because we expect a batch of audio  tensors as inputs. Add one
-dummy batch dimension to your input (e.g. `wav.unsqueeze(0)`, see [example notebook for getting started](examples/Getting_started.ipynb)).
+- AudioSeal expects audio of shape `(batch, channels, samples)`. If you get `ValueError: Expected audio of shape (batch, channels, samples)`, add the missing
+dimensions: `wav.unsqueeze(0)` for a single `(channels, samples)` clip, or `wav.unsqueeze(1)` for a `(batch, samples)` batch of mono audio (see [example notebook for getting started](examples/Getting_started.ipynb)).
 
 - AudioSeal models work on mono audio. For stereo or other multi-channel audio, see [this example](examples/multichannel.py) of applying them from your own code.
 
