@@ -7,6 +7,7 @@
 
 import os
 import sys
+import warnings
 from pathlib import Path
 from typing import List
 
@@ -29,6 +30,7 @@ requires_torchscript = pytest.mark.skipif(
 if sys.version_info >= (3, 10):
     from audioseal.libs.moshi.modules.seanet import SEANetDecoder, SEANetEncoder
     from audioseal.libs.moshi.modules.streaming import StreamingModule
+    from audioseal.libs.moshi.utils import compile as compile_utils
     from audioseal.libs.moshi.utils.compile import no_compile
 
 
@@ -149,9 +151,11 @@ def streaming_generator(streaming_model):
 
 
 @pytest.fixture
-def compiled_streaming_generator(streaming_model):
+def compiled_streaming_generator(streaming_model, monkeypatch):
     # Earlier model tests compile the same forward methods with other shapes.
     torch._dynamo.reset()
+    # Forget earlier eager fallbacks, so that the test really compiles.
+    monkeypatch.setattr(compile_utils, "_compile_failed", {})
     try:
         yield streaming_model
     finally:
@@ -188,6 +192,10 @@ def test_streaming_compiled(compiled_streaming_generator):
             model(audio[..., :321], message=message)
         actual = model(chunks[0], message=message)
     torch.testing.assert_close(actual, outputs[0], atol=1e-5, rtol=1e-5)
+    # The eager fallback would make this test pass without compiling anything.
+    assert (
+        not compile_utils._compile_failed
+    ), f"torch.compile fell back to eager: {compile_utils._compile_failed}"
 
 
 @pytest.mark.parametrize("chunk_size", [320, 640, 1600])
@@ -524,3 +532,120 @@ def test_message_is_moved_to_audio_device(shape):
     message = None if shape is None else torch.zeros(shape, dtype=torch.int32)
     assert model(x, message=message).device.type == "meta"
     assert msg_processor.devices == [x.device]
+
+
+requires_torch_compile = pytest.mark.skipif(
+    sys.version_info < (3, 10) or not hasattr(torch, "compile"),
+    reason="needs the moshi streaming modules (Python >= 3.10) and torch.compile",
+)
+
+
+@pytest.fixture
+def compile_calls(monkeypatch):
+    """Reset the fallback state and record calls to a fake torch.compile."""
+    monkeypatch.delenv("NO_TORCH_COMPILE", raising=False)
+    monkeypatch.setattr(compile_utils, "_compile_failed", {})
+    return []
+
+
+def _broken_backend(calls):
+    """torch.compile succeeds, but the compiled function fails on first call,
+    as inductor does when it cannot find a C++ compiler."""
+    from torch._dynamo.exc import BackendCompilerFailed
+
+    class FakeInductorError(BackendCompilerFailed):
+        def __init__(self):
+            RuntimeError.__init__(self, "Compiler: cl is not found.")
+
+    def fake_compile(fun):
+        calls.append(fun)
+
+        def compiled(*args, **kwargs):
+            raise FakeInductorError()
+
+        return compiled
+
+    return fake_compile
+
+
+@requires_torch_compile
+def test_falls_back_to_eager_when_compiled_call_fails(monkeypatch, compile_calls):
+    monkeypatch.setattr(torch, "compile", _broken_backend(compile_calls))
+
+    @compile_utils.torch_compile_lazy
+    def double(x):
+        return x * 2
+
+    @compile_utils.torch_compile_lazy
+    def triple(x):
+        return x * 3
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning, match="failed for .*double.*cl is not found"):
+        assert torch.equal(double(x), x * 2)
+    assert list(compile_utils._compile_failed) == [double.__wrapped__]
+
+    # Later calls run eagerly without compiling or warning again.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert torch.equal(double(x), x * 2)
+    assert len(compile_calls) == 1
+
+    # Other functions still try to compile on their own.
+    with pytest.warns(RuntimeWarning, match="failed for .*triple"):
+        assert torch.equal(triple(x), x * 3)
+    assert len(compile_calls) == 2
+
+
+@requires_torch_compile
+def test_falls_back_to_eager_when_compile_call_fails(monkeypatch, compile_calls):
+    def fake_compile(fun):
+        compile_calls.append(fun)
+        raise RuntimeError("Windows not yet supported for torch.compile")
+
+    monkeypatch.setattr(torch, "compile", fake_compile)
+
+    @compile_utils.torch_compile_lazy
+    def double(x):
+        return x * 2
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning, match="Windows not yet supported"):
+        assert torch.equal(double(x), x * 2)
+    assert len(compile_calls) == 1
+
+
+@requires_torch_compile
+def test_fallback_works_on_module_methods(monkeypatch, compile_calls):
+    monkeypatch.setattr(torch, "compile", _broken_backend(compile_calls))
+
+    class Scale(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.weight = torch.nn.Parameter(torch.tensor(3.0))
+
+        @compile_utils.torch_compile_lazy
+        def forward(self, x):
+            return x * self.weight
+
+    x = torch.arange(4.0)
+    with pytest.warns(RuntimeWarning):
+        assert torch.equal(Scale()(x), x * 3)
+
+
+@requires_torch_compile
+@pytest.mark.parametrize("error", [ValueError("bad input"), RuntimeError("bad input")])
+def test_errors_from_the_function_are_raised_once(monkeypatch, compile_calls, error):
+    monkeypatch.setattr(torch, "compile", lambda fun: fun)
+    runs = []
+
+    @compile_utils.torch_compile_lazy
+    def fail(x):
+        runs.append(x)
+        raise error
+
+    with pytest.raises(type(error), match="bad input"):
+        fail(torch.zeros(1))
+    # Not retried eagerly, and compilation stays on for the function.
+    assert len(runs) == 1
+    assert not compile_utils._compile_failed
