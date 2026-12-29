@@ -15,6 +15,7 @@ Finally, provides some utilities for CUDA graphing functions.
 import inspect
 import os
 import typing as tp
+import warnings
 from contextlib import contextmanager
 from functools import wraps
 
@@ -22,6 +23,9 @@ import torch
 from torch import cuda
 
 _compile_disabled: bool = False
+# Functions whose first compiled call failed, mapped to the error. Each of them
+# runs eagerly from then on; other functions still try to compile.
+_compile_failed: tp.Dict[tp.Callable, Exception] = {}
 
 T = tp.TypeVar("T")
 
@@ -52,9 +56,23 @@ def no_compile():
         _compile_disabled = prev_disabled
 
 
+def _is_backend_failure(exc: Exception) -> bool:
+    """Whether `exc` comes from the torch.compile backend rather than from the
+    compiled function: errors raised by the function keep their own type."""
+    try:
+        from torch._dynamo.exc import BackendCompilerFailed
+    except ImportError:
+        return False
+    # Includes InductorError, e.g. when no working C++ compiler is found.
+    return isinstance(exc, BackendCompilerFailed)
+
+
 def torch_compile_lazy(fun):
     """torch.compile creates a huge pool of processes, even when not using the function at all,
     e.g. with Dora. This can pollute stderr when doing CTRL+C. So we do it in a lazy way.
+
+    If torch.compile cannot be used, e.g. because inductor finds no C++ compiler
+    (on Windows, `cl` is usually not on PATH), the function runs eagerly instead.
     """
     # torch.compile only exists from PyTorch 2.0; run eagerly on older versions.
     if os.environ.get("NO_TORCH_COMPILE") or not hasattr(torch, "compile"):
@@ -64,11 +82,31 @@ def torch_compile_lazy(fun):
     @wraps(fun)
     def _wrapped(*args, **kwargs):
         nonlocal fun_compiled
-        if _compile_disabled:
+        if _compile_disabled or fun in _compile_failed:
             return fun(*args, **kwargs)
-        if fun_compiled is None:
-            fun_compiled = torch.compile(fun)
-        return fun_compiled(*args, **kwargs)
+        compile_error: tp.Optional[Exception] = None
+        try:
+            if fun_compiled is None:
+                fun_compiled = torch.compile(fun)
+        except Exception as exc:
+            # torch.compile does not support this setup. Nothing has run yet.
+            compile_error = exc
+        if compile_error is None:
+            try:
+                return fun_compiled(*args, **kwargs)
+            except Exception as exc:
+                if not _is_backend_failure(exc):
+                    raise
+                compile_error = exc
+        _compile_failed[fun] = compile_error
+        reason = (str(compile_error).splitlines() or [""])[0]
+        warnings.warn(
+            f"torch.compile failed for {fun.__qualname__}, running it without compilation "
+            f"({type(compile_error).__name__}: {reason}). "
+            "Set NO_TORCH_COMPILE=1 to skip compilation and this warning.",
+            RuntimeWarning,
+        )
+        return fun(*args, **kwargs)
 
     return _wrapped
 
