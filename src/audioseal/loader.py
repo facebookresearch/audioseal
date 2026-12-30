@@ -206,15 +206,12 @@ def convert_state_dict_for_scriptable_model(state_dict: Dict[str, Any]) -> Dict[
 
 def load_state_dict(model: torch.nn.Module, state_dict: Dict[str, Any]) -> None:
     """Load model state dict. Remmove weight_norm if found"""
-    no_conv_state_dict = {}
     conv_prefixes = []
-    for k, v in state_dict.items():
+    for k in state_dict:
         if k.endswith(".weight_g"):
             conv_prefixes.append(k[: -len(".weight_g")])
         if k.endswith(".parametrizations.weight.original0"):
             conv_prefixes.append(k[: -len(".parametrizations.weight.original0")])
-        if "inner_conv." not in k:
-            no_conv_state_dict[k] = v
 
     # All states are clean of weight_norm
     if len(conv_prefixes) == 0:
@@ -225,7 +222,12 @@ def load_state_dict(model: torch.nn.Module, state_dict: Dict[str, Any]) -> None:
         names = name.split(sep=".")
         return reduce(getattr, names, model)
 
-    model.load_state_dict(no_conv_state_dict, strict=False)
+    # Defer only the weight-normalized layers, keeping ordinary convolutions.
+    normalized_prefixes = tuple(f"{prefix}." for prefix in conv_prefixes)
+    remaining_state = {
+        k: v for k, v in state_dict.items() if not k.startswith(normalized_prefixes)
+    }
+    model.load_state_dict(remaining_state, strict=False)
     for prefix in conv_prefixes:
         conv = get_conv_layer(prefix)
 
