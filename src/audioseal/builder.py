@@ -145,8 +145,7 @@ def create_detector(
     dtype: Optional[DataType] = None,
 ) -> AudioSealDetector:
 
-    _detector = {"output_dim": 32}
-    detector_config = {**as_dict(config.seanet), **_detector}
+    detector_config = {**as_dict(config.seanet), **as_dict(config.detector)}
 
     encoder = SEANetEncoderKeepDimension(**detector_config)
     normalizer = NormalizationProcessor() if getattr(
