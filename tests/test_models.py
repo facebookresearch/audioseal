@@ -15,9 +15,14 @@ import pytest
 import soundfile as sf
 import torch
 import torchaudio
+from omegaconf import OmegaConf
 
 from audioseal import AudioSeal
-from audioseal.loader import convert_state_dict_for_scriptable_model
+from audioseal.builder import AudioSealDetectorConfig, create_detector
+from audioseal.loader import (
+    convert_state_dict_for_scriptable_model,
+    load_local_model_config,
+)
 from audioseal.models import AudioSealDetector, AudioSealWM, MsgProcessor
 
 HAS_TORCHSCRIPT = hasattr(torch.jit, "script")
@@ -439,6 +444,30 @@ def test_convert_state_dict_old_layout():
         "decoder.model.1.convtr.convtr.inner_conv.weight",
         "encoder.model.0.conv.conv.inner_conv.weight_g",
     ]
+
+
+@pytest.mark.parametrize("output_dim", [32, 128])
+def test_detector_respects_output_dim(tmp_path, output_dim):
+    # A detector trained with a custom `detector.output_dim` (and nbits) must
+    # load from its own checkpoint, so the config value cannot be ignored.
+    config = OmegaConf.to_container(load_local_model_config("audioseal_detector_16bits"))
+    config.pop("checkpoint")
+    config["nbits"] = 64
+    config["detector"]["output_dim"] = output_dim
+
+    model_config = AudioSeal.parse_config(config, config_type=AudioSealDetectorConfig)
+    trained = create_detector(model_config)
+    assert trained.detector[1].in_channels == output_dim
+    assert trained.detector[1].out_channels == 2 + 64
+
+    path = tmp_path / "detector.pth"
+    torch.save({"xp.cfg": config, "model": trained.state_dict()}, path)
+    loaded = AudioSeal.load_detector(str(path))
+    for key, value in trained.state_dict().items():
+        torch.testing.assert_close(loaded.state_dict()[key], value)
+
+    x = torch.randn(1, 1, 16000)
+    torch.testing.assert_close(loaded(x, 16000)[0], trained(x, 16000)[0])
 
 
 def test_message_batch_size_mismatch(streaming_generator):
