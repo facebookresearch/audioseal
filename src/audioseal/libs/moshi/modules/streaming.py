@@ -275,7 +275,7 @@ class RawStreamingConv1d(StreamingModule[_StreamingConvState]):
         # Effective kernel size accounting for dilation.
         kernel = (self.inner_conv.kernel_size[0] - 1) * self.inner_conv.dilation[0] + 1
         if not self._streaming_state.is_streamable():
-            return self.inner_conv.forward(input)
+            return self.inner_conv(input)
         else:
             # Due to the potential overlap, we might have some cache of the previous time steps.
             previous = self._streaming_state.previous
@@ -292,7 +292,7 @@ class RawStreamingConv1d(StreamingModule[_StreamingConvState]):
             self._streaming_state.previous = input[..., offset:]
             if num_frames > 0:
                 input_length = (num_frames - 1) * stride + kernel
-                out = self.inner_conv.forward(input[..., :input_length])
+                out = self.inner_conv(input[..., :input_length])
             else:
                 # Not enough data as this point to output some new frames.
                 out = torch.empty(
@@ -346,13 +346,13 @@ class RawStreamingConvTranspose1d(StreamingModule[_StreamingConvTrState]):
         stride = self.inner_conv.stride[0]
         kernel = self.inner_conv.kernel_size[0]
         if not self._streaming_state.is_streamable():
-            return self.inner_conv.forward(x)
+            return self.inner_conv(x)
         else:
             if T == 0:
                 return torch.empty(
                     B, self.inner_conv.out_channels, 0, device=x.device, dtype=x.dtype
                 )
-            out = self.inner_conv.forward(x)
+            out = self.inner_conv(x)
             OT = out.shape[-1]
             assert hasattr(self._streaming_state, "partial")
             partial = self._streaming_state.partial
