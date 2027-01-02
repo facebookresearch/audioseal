@@ -376,7 +376,7 @@ class AudioSealWM(torch.nn.Module):
                     self.message = self.random_message(x.shape[0])
                 message = self.message
 
-            elif message.ndim == 1:
+            if message.ndim == 1:
                 message = message.unsqueeze(0).repeat(x.shape[0], 1)
 
             if message.shape[0] not in (1, x.shape[0]):

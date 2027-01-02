@@ -487,6 +487,20 @@ def test_message_batch_size_mismatch(streaming_generator):
         assert model(x, message=torch.randint(0, 2, (1, 16))).shape == x.shape
 
 
+@pytest.mark.parametrize("batch_size", [1, 3])
+@torch.no_grad()
+def test_message_attribute(streaming_generator, batch_size):
+    # `model.message` takes the same shapes as the `message` argument.
+    model = streaming_generator
+    nbits = model.msg_processor.nbits
+    x = torch.randn(batch_size, 1, 1600) * 0.1
+    message = torch.randint(0, 2, (nbits,))
+    expected = model(x, message=message)
+    for shape in ((nbits,), (1, nbits), (batch_size, nbits)):
+        model.message = message.expand(shape)
+        torch.testing.assert_close(model(x), expected)
+
+
 def test_message_length_mismatch(streaming_generator):
     model = streaming_generator
     nbits = model.msg_processor.nbits
