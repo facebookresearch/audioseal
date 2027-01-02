@@ -127,9 +127,9 @@ class NormConv1d(StreamingContainer):
         **kwargs,
     ):
         super().__init__()
-        self.conv = apply_parametrization_norm(
-            RawStreamingConv1d(*args, **kwargs), norm
-        )
+        self.conv = RawStreamingConv1d(*args, **kwargs)
+        # The weights live in the wrapped convolution.
+        apply_parametrization_norm(self.conv.inner_conv, norm)
         self.norm_type = norm
 
     def forward(self, x):
@@ -151,9 +151,8 @@ class NormConvTranspose1d(StreamingContainer):
         **kwargs,
     ):
         super().__init__()
-        self.convtr = apply_parametrization_norm(
-            RawStreamingConvTranspose1d(*args, **kwargs), norm
-        )
+        self.convtr = RawStreamingConvTranspose1d(*args, **kwargs)
+        apply_parametrization_norm(self.convtr.inner_conv, norm)
         self.norm_type = norm
 
     def forward(self, x):

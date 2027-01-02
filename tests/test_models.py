@@ -470,6 +470,36 @@ def test_detector_respects_output_dim(tmp_path, output_dim):
     torch.testing.assert_close(loaded(x, 16000)[0], trained(x, 16000)[0])
 
 
+def test_detector_trains_with_weight_norm(tmp_path):
+    # Training uses `norm: weight_norm`, while loading a checkpoint always builds
+    # the model with plain convolutions.
+    config = OmegaConf.to_container(
+        load_local_model_config("audioseal_detector_16bits")
+    )
+    config.pop("checkpoint")
+    config["seanet"].update(dimension=8, n_filters=2)
+    model_config = AudioSeal.parse_config(config, config_type=AudioSealDetectorConfig)
+    model_config.seanet.norm = "weight_norm"
+
+    with torch.random.fork_rng():
+        torch.manual_seed(42)
+        x = torch.randn(2, 1, 1600)
+        model = create_detector(model_config)
+
+    model(x)[0][:, 1].mean().backward()
+    with torch.no_grad():
+        for param in model.parameters():
+            assert param.grad is not None
+            param.mul_(1.5)
+    # The normalized weights must be recomputed from the updated parameters.
+    trained = model(x)[0]
+
+    path = tmp_path / "detector.pth"
+    torch.save({"xp.cfg": config, "model": model.state_dict()}, path)
+    loaded = AudioSeal.load_detector(str(path))
+    torch.testing.assert_close(loaded(x)[0], trained, atol=1e-5, rtol=1e-5)
+
+
 def test_message_batch_size_mismatch(streaming_generator):
     model = streaming_generator
     x = torch.randn(4, 1, 1600) * 0.1
