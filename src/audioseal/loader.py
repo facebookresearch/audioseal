@@ -186,6 +186,8 @@ def convert_state_dict_for_scriptable_model(state_dict: Dict[str, Any]) -> Dict[
         r"\.convtr\.bias": r".convtr.inner_conv.bias",
         r"\.conv\.parametrizations\.weight\.original0": r".conv.inner_conv.parametrizations.weight.original0",
         r"\.conv\.parametrizations\.weight\.original1": r".conv.inner_conv.parametrizations.weight.original1",
+        r"\.convtr\.parametrizations\.weight\.original0": r".convtr.inner_conv.parametrizations.weight.original0",
+        r"\.convtr\.parametrizations\.weight\.original1": r".convtr.inner_conv.parametrizations.weight.original1",
     }
 
     # type: ignore

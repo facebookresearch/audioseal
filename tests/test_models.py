@@ -18,7 +18,12 @@ import torchaudio
 from omegaconf import OmegaConf
 
 from audioseal import AudioSeal
-from audioseal.builder import AudioSealDetectorConfig, create_detector
+from audioseal.builder import (
+    AudioSealDetectorConfig,
+    AudioSealWMConfig,
+    create_detector,
+    create_generator,
+)
 from audioseal.loader import (
     convert_state_dict_for_scriptable_model,
     load_local_model_config,
@@ -444,6 +449,32 @@ def test_convert_state_dict_old_layout():
         "decoder.model.1.convtr.convtr.inner_conv.weight",
         "encoder.model.0.conv.conv.inner_conv.weight_g",
     ]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="Conversion needs Python 3.10+")
+@torch.no_grad()
+def test_load_generator_trained_on_older_python(tmp_path, monkeypatch):
+    # Before Python 3.10, models are built from the audiocraft modules. With a recent
+    # PyTorch, these save weight norm as `parametrizations.weight.original0/1`.
+    from audioseal import builder
+    from audioseal.libs.audiocraft.modules import seanet
+
+    config = OmegaConf.to_container(load_local_model_config("audioseal_wm_16bits"))
+    config.pop("checkpoint")
+    model_config = AudioSeal.parse_config(config, config_type=AudioSealWMConfig)
+    model_config.seanet.norm = "weight_norm"
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "SEANetEncoder", seanet.SEANetEncoder)
+        patch.setattr(builder, "SEANetDecoder", seanet.SEANetDecoder)
+        trained = create_generator(model_config)
+
+    path = tmp_path / "generator.pth"
+    torch.save({"xp.cfg": config, "model": trained.state_dict()}, path)
+    loaded = AudioSeal.load_generator(str(path))
+
+    x = torch.randn(1, 1, 16000)
+    message = torch.randint(0, 2, (1, 16))
+    torch.testing.assert_close(loaded(x, message=message), trained(x, message=message))
 
 
 @pytest.mark.parametrize("output_dim", [32, 128])
