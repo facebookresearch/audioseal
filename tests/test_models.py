@@ -458,6 +458,7 @@ def test_load_generator_trained_on_older_python(tmp_path, monkeypatch):
     # PyTorch, these save weight norm as `parametrizations.weight.original0/1`.
     from audioseal import builder
     from audioseal.libs.audiocraft.modules import seanet
+    from audioseal.libs.moshi.utils.compile import no_compile
 
     config = OmegaConf.to_container(load_local_model_config("audioseal_wm_16bits"))
     config.pop("checkpoint")
@@ -474,7 +475,11 @@ def test_load_generator_trained_on_older_python(tmp_path, monkeypatch):
 
     x = torch.randn(1, 1, 16000)
     message = torch.randint(0, 2, (1, 16))
-    torch.testing.assert_close(loaded(x, message=message), trained(x, message=message))
+    # The compiled code is shared by all models, and compiling it again for the small
+    # models of other tests takes very long
+    with no_compile():
+        watermark = loaded(x, message=message)
+    torch.testing.assert_close(watermark, trained(x, message=message))
 
 
 @pytest.mark.parametrize("output_dim", [32, 128])
